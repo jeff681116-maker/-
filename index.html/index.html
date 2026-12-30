@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>定時公廁 QR Code 巡檢系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    @media print {
+      body * { visibility: hidden; }
+      #print-area, #print-area * { visibility: visible; }
+      #print-area { position: fixed; left: 0; top: 0; width: 100%; padding: 24px; background: white; }
+    }
+    .tab-active { border-bottom: 2px solid #2563eb; color: #2563eb; font-weight: 600; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen font-sans">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-blue-700 text-white shadow sticky top-0 z-40">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="text-xl">🚻</span>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight">公廁 QR Code 巡檢系統</h1>
+          <p id="header-subtitle" class="text-xs text-blue-100">載入中...</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="cloud-badge" class="hidden text-xs bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 px-2 py-0.5 rounded-full">☁️ 雲端已連線</span>
+        <button id="btn-admin-login-top" onclick="openAdminGate()" class="hidden text-xs bg-blue-800/80 hover:bg-blue-900 px-2.5 py-1.5 rounded-lg border border-blue-500/40">
+          🔒 主管登入
+        </button>
+        <button id="btn-switch-staff" onclick="switchToStaff()" class="hidden text-xs bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg">
+          📱 現場人員版
+        </button>
+        <button id="btn-admin-lock" onclick="lockAdmin()" class="hidden text-xs bg-rose-600/90 hover:bg-rose-700 px-2.5 py-1.5 rounded-lg">
+          🔒 鎖定
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主管密碼驗證畫面 -->
+  <main id="view-gate" class="hidden max-w-md mx-auto px-4 py-12">
+    <div class="bg-white rounded-2xl shadow-md p-6 border border-slate-200">
+      <div class="text-center mb-5">
+        <div class="text-4xl mb-2">🔐</div>
+        <h2 class="text-xl font-bold text-slate-800">主管後台驗證</h2>
+        <p class="text-sm text-slate-500 mt-1">請輸入主管密碼以進入管理後台（預設：1234）</p>
+      </div>
+      <form onsubmit="handleAdminLogin(event)" class="space-y-4">
+        <input id="gate-password" type="password" inputmode="numeric" placeholder="請輸入主管密碼"
+          class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none text-center text-lg tracking-widest" required />
+        <p id="gate-error" class="hidden text-sm text-rose-600 text-center">密碼錯誤，請重新輸入。</p>
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-xl transition">
+          登入主管後台
+        </button>
+      </form>
+      <div class="mt-6 pt-5 border-t border-slate-200 text-center">
+        <button onclick="switchToStaff()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl transition text-sm">
+          📱 免密碼進入「現場人員掃碼版」
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- 現場人員版 -->
+  <main id="view-staff" class="hidden max-w-xl mx-auto px-4 py-5 space-y-4">
+    <!-- 員工身分識別 -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="font-bold text-slate-800 text-sm">👤 巡檢人員身分</h2>
+        <button id="btn-change-staff" onclick="clearRememberedStaff()" class="hidden text-xs text-blue-600 hover:underline">切換人員</button>
+      </div>
+      <div id="staff-id-input-box" class="flex gap-2">
+        <input id="staff-emp-id" type="text" placeholder="輸入員工編號（如 A001）" oninput="lookupStaffName()"
+          class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-sm uppercase focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+        <div id="staff-name-preview" class="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-sm font-medium min-w-[96px] text-center">
+          未辨識
+        </div>
+      </div>
+      <div id="staff-remembered-box" class="hidden flex items-center justify-between bg-blue-50 border border-blue-200 rounded-xl px-3.5 py-2.5">
+        <div>
+          <span class="text-xs text-blue-600 font-semibold" id="remembered-emp-id"></span>
+          <span class="font-bold text-slate-800 ml-2" id="remembered-emp-name"></span>
+        </div>
+        <span class="text-xs text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">已記憶</span>
+      </div>
+    </section>
+
+    <!-- 掃描或選擇公廁 -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-slate-800 text-sm">📍 選擇或掃描公廁點位</h2>
+        <button onclick="toggleQrScanner()" id="btn-toggle-scan" class="text-xs bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg font-medium">
+          📷 開啟相機掃碼
+        </button>
+      </div>
+      <div id="qr-reader" class="hidden rounded-xl overflow-hidden border border-slate-200"></div>
+      <select id="staff-toilet-select" onchange="onSelectStaffToilet()"
+        class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+        <option value="">-- 請掃描 QR Code 或手動選擇公廁 --</option>
+      </select>
+    </section>
+
+    <!-- 專屬巡檢項目表單 -->
+    <section id="staff-form-section" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-4">
+      <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="staff-toilet-title" class="font-bold text-base text-slate-800"></h3>
+          <p id="staff-toilet-schedule" class="text-xs text-slate-500 mt-0.5"></p>
+          <div id="staff-time-window-badge" class="mt-1.5 inline-block text-xs px-2.5 py-0.5 rounded-full font-semibold"></div>
+        </div>
+        <button type="button" onclick="markAllNormal()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-lg font-medium whitespace-nowrap">
+          ✓ 一鍵全選正常
+        </button>
+      </div>
+
+      <div id="staff-checklist" class="space-y-2.5"></div>
+
+      <!-- 現場拍照 -->
+      <div class="space-y-2 pt-2 border-t border-slate-100">
+        <label class="block text-sm font-semibold text-slate-700">📸 現場拍照回傳（選填）</label>
+        <input id="staff-photo-input" type="file" accept="image/*" capture="environment" onchange="handlePhotoUpload(event)"
+          class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold" />
+        <img id="staff-photo-preview" class="hidden w-full max-h-56 object-cover rounded-xl border border-slate-200" />
+      </div>
+
+      <!-- GPS 定位 -->
+      <div class="flex items-center justify-between bg-slate-50 rounded-xl px-3 py-2.5 border border-slate-200">
+        <div class="text-xs text-slate-600">
+          <span class="font-semibold">🛰️ GPS 座標：</span>
+          <span id="staff-gps-text">尚未取得</span>
+        </div>
+        <button type="button" onclick="getGPSLocation()" class="text-xs text-blue-600 hover:underline font-medium">重新定位</button>
+      </div>
+
+      <!-- 異常備註 -->
+      <div>
+        <label class="block text-sm font-semibold text-slate-700 mb-1">📝 異常說明／備註</label>
+        <textarea id="staff-notes" rows="2" placeholder="若有異常項目（如缺衛生紙、水管漏水）請簡要說明..."
+          class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+      </div>
+
+      <button type="button" id="btn-submit-inspect" onclick="submitInspection()"
+        class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow transition text-base">
+        送出巡檢紀錄
+      </button>
+    </section>
+  </main>
+
+  <!-- 主管後台版 -->
+  <main id="view-admin" class="hidden max-w-5xl mx-auto px-4 py-5 space-y-5">
+    <!-- 頁籤選單 -->
+    <nav class="bg-white rounded-2xl shadow-sm border border-slate-200 px-2 flex overflow-x-auto gap-1 text-sm">
+      <button onclick="switchAdminTab('overview')" id="tab-overview" class="px-3.5 py-3 whitespace-nowrap tab-active">📊 巡檢總覽</button>
+      <button onclick="switchAdminTab('toilets')" id="tab-toilets" class="px-3.5 py-3 whitespace-nowrap text-slate-600">🛠️ 點位與巡檢內容</button>
+      <button onclick="switchAdminTab('stafflist')" id="tab-stafflist" class="px-3.5 py-3 whitespace-nowrap text-slate-600">👥 員工名冊</button>
+      <button onclick="switchAdminTab('qrcodes')" id="tab-qrcodes" class="px-3.5 py-3 whitespace-nowrap text-slate-600">🖨️ QR 巡檢卡</button>
+      <button onclick="switchAdminTab('logs')" id="tab-logs" class="px-3.5 py-3 whitespace-nowrap text-slate-600">📋 歷史紀錄</button>
+      <button onclick="switchAdminTab('settings')" id="tab-settings" class="px-3.5 py-3 whitespace-nowrap text-slate-600">☁️ 雲端與密碼設定</button>
+    </nav>
+
+    <!-- Tab 1: 巡檢總覽 -->
+    <section id="admin-tab-overview" class="space-y-4">
+      <div class="grid grid-cols-3 gap-3">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm text-center">
+          <div class="text-xs text-slate-500">已完成</div>
+          <div id="stat-done" class="text-2xl font-bold text-emerald-600 mt-1">0</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm text-center">
+          <div class="text-xs text-slate-500">待巡檢</div>
+          <div id="stat-pending" class="text-2xl font-bold text-amber-500 mt-1">0</div>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm text-center">
+          <div class="text-xs text-slate-500">已逾期 (逾15分)</div>
+          <div id="stat-overdue" class="text-2xl font-bold text-rose-600 mt-1">0</div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <h3 class="font-bold text-slate-700 text-sm">各公廁即時狀態（時間點前後 15 分鐘內為正常；提前預刷與超時補刷皆保留紀錄）</h3>
+        <button onclick="syncFromCloud(true)" class="text-xs bg-slate-200 hover:bg-slate-300 px-3 py-1.5 rounded-lg font-medium">🔄 重新整理</button>
+      </div>
+      <div id="overview-cards" class="grid sm:grid-cols-2 gap-3"></div>
+    </section>
+
+    <!-- Tab 2: 點位與巡檢內容 -->
+    <section id="admin-tab-toilets" class="hidden space-y-5">
+      <!-- 自訂巡檢項目庫 -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <h3 class="font-bold text-slate-800 text-sm">📌 自訂巡檢項目庫（可自由增減）</h3>
+        <div class="flex gap-2">
+          <input id="new-item-name" type="text" placeholder="輸入新檢查項目（例如：除臭噴霧、無障礙扶手）"
+            class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          <button onclick="addMasterItem()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-medium">新增項目</button>
+        </div>
+        <div id="master-items-list" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- 新增/編輯公廁點位 -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <h3 id="toilet-form-title" class="font-bold text-slate-800 text-sm">➕ 新增公廁點位</h3>
+        <input type="hidden" id="edit-toilet-id" />
+        <div class="grid sm:grid-cols-3 gap-3">
+          <input id="toilet-id-input" type="text" placeholder="編號（如 T005）" class="px-3 py-2 rounded-xl border border-slate-300 text-sm uppercase" />
+          <input id="toilet-name-input" type="text" placeholder="地點名稱（如 B1 停車場男廁）" class="px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          <input id="toilet-schedule-input" type="text" value="08:00,10:00,14:00,16:00" placeholder="排程（逗號分隔）" class="px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <p class="text-xs font-semibold text-slate-600 mb-2">勾選此公廁專屬巡檢內容：</p>
+          <div id="toilet-items-checkboxes" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="saveToilet()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">儲存點位</button>
+          <button onclick="resetToiletForm()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-4 py-2 rounded-xl text-sm">取消／重設</button>
+        </div>
+      </div>
+
+      <!-- 現有點位清單 -->
+      <div id="toilets-admin-list" class="space-y-2.5"></div>
+    </section>
+
+    <!-- Tab 3: 員工名冊 -->
+    <section id="admin-tab-stafflist" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <h3 class="font-bold text-slate-800 text-sm">➕ 新增巡檢人員</h3>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="new-staff-id" type="text" placeholder="員工編號（如 A004）" class="px-3 py-2 rounded-xl border border-slate-300 text-sm uppercase" />
+          <input id="new-staff-name" type="text" placeholder="姓名（如 張大衛）" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          <button onclick="addStaffMember()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-medium">新增人員</button>
+        </div>
+      </div>
+      <div id="staff-admin-list" class="bg-white rounded-2xl border border-slate-200 shadow-sm divide-y divide-slate-100"></div>
+    </section>
+
+    <!-- Tab 4: QR 巡檢卡 -->
+    <section id="admin-tab-qrcodes" class="hidden space-y-4">
+      <div class="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 class="font-bold text-blue-900 text-sm">📱 現場人員版獨立網址（可發送 LINE 或打包 APK）</h3>
+          <p id="staff-url-display" class="text-xs text-blue-700 break-all mt-1"></p>
+        </div>
+        <button onclick="copyStaffUrl()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap">
+          📋 複製現場人員版獨立網址
+        </button>
+      </div>
+      <div id="qr-cards-grid" class="grid sm:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- Tab 5: 歷史紀錄 -->
+    <section id="admin-tab-logs" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-2">
+          <select id="filter-log-toilet" onchange="renderLogs()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+            <option value="">全部公廁</option>
+          </select>
+          <select id="filter-log-status" onchange="renderLogs()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+            <option value="">全部檢查結果</option>
+            <option value="normal">全部正常</option>
+            <option value="issue">有異常</option>
+          </select>
+          <select id="filter-log-time" onchange="renderLogs()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+            <option value="">全部時效</option>
+            <option value="ontime">準時正常 (±15分)</option>
+            <option value="early">提前預刷</option>
+            <option value="late">超時補刷</option>
+          </select>
+        </div>
+        <button onclick="exportCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold">
+          📥 匯出 CSV 報表
+        </button>
+      </div>
+      <div id="logs-list" class="space-y-2.5"></div>
+    </section>
+
+    <!-- Tab 6: 雲端與密碼設定 -->
+    <section id="admin-tab-settings" class="hidden space-y-5">
+      <!-- 主管密碼設定 -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <h3 class="font-bold text-slate-800 text-sm">🔐 修改主管密碼</h3>
+        <div class="flex gap-2">
+          <input id="setting-new-pwd" type="password" placeholder="輸入新主管密碼" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          <button onclick="updateAdminPassword()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-sm font-medium">更新密碼</button>
+        </div>
+      </div>
+
+      <!-- Google 試算表串接 -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <h3 class="font-bold text-slate-800 text-sm">☁️ Google 試算表（Apps Script）雲端同步設定</h3>
+        <p class="text-xs text-slate-600">貼上部署好的 Apps Script 網頁應用程式網址（以 <code>https://script.google.com/macros/s/.../exec</code> 結尾），即可啟用多人手機即時回傳與設定同步。</p>
+        <div class="flex gap-2">
+          <input id="setting-api-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+          <button onclick="saveApiUrl()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-sm font-semibold">儲存並同步</button>
+        </div>
+      </div>
+
+      <!-- Code.gs 教學 -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-slate-800 text-sm">📄 Google Apps Script（Code.gs）部署程式碼</h3>
+          <button onclick="copyGasCode()" class="bg-slate-800 hover:bg-slate-900 text-white px-3 py-1.5 rounded-lg text-xs font-medium">📋 一鍵複製 Code.gs</button>
+        </div>
+        <ol class="text-xs text-slate-600 list-decimal pl-5 space-y-1">
+          <li>建立一個空白 Google 試算表，點選上方選單「擴充功能 ＞ Apps Script」。</li>
+          <li>清空原本內容，貼上以下程式碼並按「儲存」。</li>
+          <li>點擊右上角「部署 ＞ 新增部署作業」，類型選「網頁應用程式」，誰可以存取選「<strong>所有人</strong>」。</li>
+          <li>複製產生的網頁應用程式網址，貼到上方欄位按「儲存並同步」即可。</li>
+        </ol>
+        <pre id="gas-code-block" class="bg-slate-900 text-emerald-300 p-3 rounded-xl text-xs overflow-x-auto max-h-64"></pre>
+      </div>
+    </section>
+  </main>
+
+  <!-- 列印專用區塊 -->
+  <div id="print-area" class="hidden"></div>
+
+  <!-- 照片放大 Modal -->
+  <div id="photo-modal" onclick="this.classList.add('hidden')" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+    <img id="photo-modal-img" class="max-w-full max-h-[90vh] rounded-xl" />
+  </div>
+
+<script>
+const TIME_WINDOW_MINS = 15; // 時間點前後 15 分鐘內算正常範圍
+
+const GAS_CODE = `function doGet(e) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const cfgSheet = getOrCreateSheet(ss, 'System_Config', ['Key', 'JSON']);
+  const logSheet = getOrCreateSheet(ss, 'Inspection_Logs', ['LogID', 'Timestamp', 'ToiletID', 'ToiletName', 'EmpID', 'EmpName', 'MatchedSlot', 'TimeStatus', 'HasIssue', 'ItemsJSON', 'Notes', 'GPS', 'PhotoBase64']);
+
+  let config = null;
+  const cfgRows = cfgSheet.getDataRange().getValues();
+  for (let i = 1; i < cfgRows.length; i++) {
+    if (cfgRows[i][0] === 'MAIN_CONFIG' && cfgRows[i][1]) {
+      config = JSON.parse(cfgRows[i][1]);
+      break;
+    }
+  }
+
+  const logRows = logSheet.getDataRange().getValues();
+  const logs = [];
+  for (let i = 1; i < logRows.length; i++) {
+    const r = logRows[i];
+    if (!r[0]) continue;
+    logs.push({
+      id: r[0], timestamp: r[1], toiletId: r[2], toiletName: r[3],
+      empId: r[4], empName: r[5], matchedSlot: r[6] || '', timeStatus: r[7] || 'ontime',
+      hasIssue: r[8] === true || r[8] === 'TRUE',
+      items: r[9] ? JSON.parse(r[9]) : [], notes: r[10] || '', gps: r[11] || '', photo: r[12] || ''
+    });
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({ status: 'ok', config: config, logs: logs.reverse() }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const data = JSON.parse(e.postData.contents);
+
+  if (data.action === 'saveConfig') {
+    const cfgSheet = getOrCreateSheet(ss, 'System_Config', ['Key', 'JSON']);
+    const rows = cfgSheet.getDataRange().getValues();
+    let updated = false;
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i][0] === 'MAIN_CONFIG') {
+        cfgSheet.getRange(i + 1, 2).setValue(JSON.stringify(data.config));
+        updated = true;
+        break;
+      }
+    }
+    if (!updated) cfgSheet.appendRow(['MAIN_CONFIG', JSON.stringify(data.config)]);
+    return ContentService.createTextOutput(JSON.stringify({ status: 'ok' })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (data.action === 'addLog') {
+    const logSheet = getOrCreateSheet(ss, 'Inspection_Logs', ['LogID', 'Timestamp', 'ToiletID', 'ToiletName', 'EmpID', 'EmpName', 'MatchedSlot', 'TimeStatus', 'HasIssue', 'ItemsJSON', 'Notes', 'GPS', 'PhotoBase64']);
+    const l = data.log;
+    logSheet.appendRow([l.id, l.timestamp, l.toiletId, l.toiletName, l.empId, l.empName, l.matchedSlot || '', l.timeStatus || 'ontime', l.hasIssue, JSON.stringify(l.items), l.notes || '', l.gps || '', l.photo || '']);
+    return ContentService.createTextOutput(JSON.stringify({ status: 'ok' })).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function getOrCreateSheet(ss, name, headers) {
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.appendRow(headers);
+  }
+  return sheet;
+}`;
+
+const DEFAULT_CONFIG = {
+  adminPassword: '1234',
+  masterItems: ['地面清潔乾燥', '衛生紙充足', '洗手乳／擦手紙', '馬桶／小便斗潔淨', '無異味通風良好', '鏡面與洗手台整潔', '垃圾桶未滿', '設備無損壞'],
+  toilets: [
+    { id: 'T001', name: '一樓大廳男廁', schedule: ['08:00', '10:00', '14:00', '16:00'], items: ['地面清潔乾燥', '衛生紙充足', '洗手乳／擦手紙', '馬桶／小便斗潔淨', '無異味通風良好'] },
+    { id: 'T002', name: '一樓大廳女廁', schedule: ['08:00', '10:00', '14:00', '16:00'], items: ['地面清潔乾燥', '衛生紙充足', '洗手乳／擦手紙', '鏡面與洗手台整潔', '垃圾桶未滿'] },
+    { id: 'T003', name: '二樓無障礙廁所', schedule: ['08:00', '10:00', '14:00', '16:00'], items: ['地面清潔乾燥', '衛生紙充足', '無異味通風良好', '設備無損壞'] },
+    { id: 'T004', name: '地下室停車場公廁', schedule: ['08:00', '10:00', '14:00', '16:00'], items: ['地面清潔乾燥', '衛生紙充足', '馬桶／小便斗潔淨', '無異味通風良好', '垃圾桶未滿'] }
+  ],
+  staff: [
+    { id: 'A001', name: '王小明' },
+    { id: 'A002', name: '李美華' },
+    { id: 'A003', name: '陳志強' },
+    { id: 'B001', name: '林淑芬' }
+  ]
+};
+
+let state = {
+  config: JSON.parse(localStorage.getItem('tc_config') || 'null') || JSON.parse(JSON.stringify(DEFAULT_CONFIG)),
+  logs: JSON.parse(localStorage.getItem('tc_logs') || '[]'),
+  apiUrl: localStorage.getItem('tc_api_url') || 'https://script.google.com/macros/s/AKfycbzsJCJRFEM4BcY61HcE8d0N3qr8swFvNmyfc7bkXAvhsTn96V3_7MjiQsKGfLIe7PYE/exec',
+  mode: 'admin',
+  currentPhoto: '',
+  currentGPS: '',
+  qrScanner: null,
+  scanning: false
+};
+
+// ===== 時間窗判定邏輯（前後 15 分鐘正常，提前預刷與超時補刷皆記錄） =====
+function evaluateScanTime(schedule, dateObj = new Date()) {
+  const slots = (schedule && schedule.length ? schedule : ['08:00', '10:00', '14:00', '16:00']).map(s => {
+    const [h, m] = s.split(':').map(Number);
+    return { label: s, mins: h * 60 + m };
+  }).sort((a, b) => a.mins - b.mins);
+
+  const nowMins = dateObj.getHours() * 60 + dateObj.getMinutes();
+
+  // 找出距離目前時間最近的排程班次
+  let closest = slots[0];
+  let minAbsDiff = Math.abs(nowMins - slots[0].mins);
+  for (const s of slots) {
+    const absDiff = Math.abs(nowMins - s.mins);
+    if (absDiff < minAbsDiff) {
+      minAbsDiff = absDiff;
+      closest = s;
+    }
+  }
+
+  const diff = nowMins - closest.mins;
+  if (Math.abs(diff) <= TIME_WINDOW_MINS) {
+    return {
+      matchedSlot: closest.label,
+      timeStatus: 'ontime',
+      label: `準時正常（對應 ${closest.label} 班次，±15分內）`,
+      shortLabel: '準時正常',
+      badgeCls: 'bg-emerald-100 text-emerald-800'
+    };
+  } else if (diff < -TIME_WINDOW_MINS) {
+    return {
+      matchedSlot: closest.label,
+      timeStatus: 'early',
+      label: `提前預刷（對應 ${closest.label} 班次，提前 ${Math.abs(diff)} 分）`,
+      shortLabel: '提前預刷',
+      badgeCls: 'bg-sky-100 text-sky-800'
+    };
+  } else {
+    return {
+      matchedSlot: closest.label,
+      timeStatus: 'late',
+      label: `超時補刷（對應 ${closest.label} 班次，超時 ${diff} 分）`,
+      shortLabel: '超時補刷',
+      badgeCls: 'bg-amber-100 text-amber-800'
+    };
+  }
+}
+
+function getTimeStatusMeta(timeStatus) {
+  if (timeStatus === 'early') return { text: '⏪ 提前預刷', cls: 'bg-sky-100 text-sky-800' };
+  if (timeStatus === 'late') return { text: '⏰ 超時補刷', cls: 'bg-amber-100 text-amber-800' };
+  return { text: '✓ 準時正常', cls: 'bg-emerald-100 text-emerald-800' };
+}
+
+function saveLocal() {
+  localStorage.setItem('tc_config', JSON.stringify(state.config));
+  localStorage.setItem('tc_logs', JSON.stringify(state.logs));
+  localStorage.setItem('tc_api_url', state.apiUrl);
+}
+
+async function syncFromCloud(showAlert = false) {
+  if (!state.apiUrl) return;
+  let data;
+  try {
+    const res = await fetch(state.apiUrl);
+    data = await res.json();
+  } catch (err) {
+    if (showAlert) alert('雲端同步失敗，請確認 Apps Script 網址與權限設定。');
+    return;
+  }
+  if (data && data.status === 'ok') {
+    if (data.config) state.config = data.config;
+    if (Array.isArray(data.logs)) state.logs = data.logs;
+    saveLocal();
+    refreshAllViews();
+    if (showAlert) alert('已與 Google 試算表同步完成！');
+  }
+}
+
+async function pushConfigToCloud() {
+  saveLocal();
+  if (!state.apiUrl) return;
+  try {
+    await fetch(state.apiUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'saveConfig', config: state.config })
+    });
+  } catch (e) {}
+}
+
+async function pushLogToCloud(log) {
+  state.logs.unshift(log);
+  saveLocal();
+  if (!state.apiUrl) return;
+  try {
+    await fetch(state.apiUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'addLog', log })
+    });
+  } catch (e) {}
+}
+
+function init() {
+  document.getElementById('gas-code-block').textContent = GAS_CODE;
+  const params = new URLSearchParams(window.location.search);
+  const urlApi = params.get('api');
+  if (urlApi) {
+    state.apiUrl = urlApi;
+    saveLocal();
+  }
+  if (state.apiUrl) {
+    document.getElementById('cloud-badge').classList.remove('hidden');
+    document.getElementById('setting-api-url').value = state.apiUrl;
+  }
+
+  const modeParam = params.get('mode');
+  const toiletParam = params.get('toilet_id');
+
+  if (modeParam === 'staff' || toiletParam) {
+    enterStaffMode(toiletParam);
+  } else if (sessionStorage.getItem('tc_admin_auth') === '1') {
+    enterAdminMode();
+  } else {
+    openAdminGate();
+  }
+
+  syncFromCloud(false);
+}
+
+function openAdminGate() {
+  stopScannerIfRunning();
+  document.getElementById('view-gate').classList.remove('hidden');
+  document.getElementById('view-staff').classList.add('hidden');
+  document.getElementById('view-admin').classList.add('hidden');
+  document.getElementById('header-subtitle').textContent = '請選擇登入模式';
+  document.getElementById('btn-admin-login-top').classList.add('hidden');
+  document.getElementById('btn-switch-staff').classList.add('hidden');
+  document.getElementById('btn-admin-lock').classList.add('hidden');
+  document.getElementById('gate-password').value = '';
+  document.getElementById('gate-error').classList.add('hidden');
+}
+
+function handleAdminLogin(e) {
+  e.preventDefault();
+  const pwd = document.getElementById('gate-password').value.trim();
+  if (pwd === String(state.config.adminPassword || '1234')) {
+    sessionStorage.setItem('tc_admin_auth', '1');
+    enterAdminMode();
+  } else {
+    document.getElementById('gate-error').classList.remove('hidden');
+  }
+}
+
+function lockAdmin() {
+  sessionStorage.removeItem('tc_admin_auth');
+  openAdminGate();
+}
+
+function switchToStaff() {
+  enterStaffMode(null);
+}
+
+function enterStaffMode(preselectToiletId) {
+  state.mode = 'staff';
+  document.getElementById('view-gate').classList.add('hidden');
+  document.getElementById('view-admin').classList.add('hidden');
+  document.getElementById('view-staff').classList.remove('hidden');
+  document.getElementById('header-subtitle').textContent = '現場人員掃碼巡檢版';
+  document.getElementById('btn-admin-login-top').classList.remove('hidden');
+  document.getElementById('btn-switch-staff').classList.add('hidden');
+  document.getElementById('btn-admin-lock').classList.add('hidden');
+
+  loadRememberedStaff();
+  renderStaffToiletDropdown(preselectToiletId);
+  getGPSLocation();
+}
+
+function enterAdminMode() {
+  state.mode = 'admin';
+  stopScannerIfRunning();
+  document.getElementById('view-gate').classList.add('hidden');
+  document.getElementById('view-staff').classList.add('hidden');
+  document.getElementById('view-admin').classList.remove('hidden');
+  document.getElementById('header-subtitle').textContent = '主管管理後台';
+  document.getElementById('btn-admin-login-top').classList.add('hidden');
+  document.getElementById('btn-switch-staff').classList.remove('hidden');
+  document.getElementById('btn-admin-lock').classList.remove('hidden');
+  refreshAllViews();
+}
+
+function refreshAllViews() {
+  if (state.mode === 'staff') {
+    const cur = document.getElementById('staff-toilet-select').value;
+    renderStaffToiletDropdown(cur);
+  } else if (state.mode === 'admin') {
+    renderOverview();
+    renderToiletsAdmin();
+    renderStaffAdmin();
+    renderQRCards();
+    renderLogs();
+  }
+}
+
+// ===== 現場人員版邏輯 =====
+function loadRememberedStaff() {
+  const savedId = localStorage.getItem('tc_my_emp_id');
+  const savedName = localStorage.getItem('tc_my_emp_name');
+  if (savedId && savedName) {
+    document.getElementById('staff-id-input-box').classList.add('hidden');
+    document.getElementById('staff-remembered-box').classList.remove('hidden');
+    document.getElementById('btn-change-staff').classList.remove('hidden');
+    document.getElementById('remembered-emp-id').textContent = savedId;
+    document.getElementById('remembered-emp-name').textContent = savedName;
+  } else {
+    document.getElementById('staff-id-input-box').classList.remove('hidden');
+    document.getElementById('staff-remembered-box').classList.add('hidden');
+    document.getElementById('btn-change-staff').classList.add('hidden');
+  }
+}
+
+function lookupStaffName() {
+  const raw = document.getElementById('staff-emp-id').value.trim().toUpperCase();
+  const preview = document.getElementById('staff-name-preview');
+  const found = state.config.staff.find(s => s.id.toUpperCase() === raw);
+  if (found) {
+    preview.textContent = found.name;
+    preview.className = 'px-3 py-2.5 rounded-xl bg-emerald-100 text-emerald-800 text-sm font-bold min-w-[96px] text-center';
+    localStorage.setItem('tc_my_emp_id', found.id);
+    localStorage.setItem('tc_my_emp_name', found.name);
+  } else {
+    preview.textContent = '查無此號';
+    preview.className = 'px-3 py-2.5 rounded-xl bg-slate-100 text-slate-500 text-sm font-medium min-w-[96px] text-center';
+  }
+}
+
+function clearRememberedStaff() {
+  localStorage.removeItem('tc_my_emp_id');
+  localStorage.removeItem('tc_my_emp_name');
+  document.getElementById('staff-emp-id').value = '';
+  document.getElementById('staff-name-preview').textContent = '未辨識';
+  loadRememberedStaff();
+}
+
+function renderStaffToiletDropdown(selectedId) {
+  const sel = document.getElementById('staff-toilet-select');
+  sel.innerHTML = '<option value="">-- 請掃描 QR Code 或手動選擇公廁 --</option>';
+  state.config.toilets.forEach(t => {
+    const opt = document.createElement('option');
+    opt.value = t.id;
+    opt.textContent = `${t.id} - ${t.name}`;
+    sel.appendChild(opt);
+  });
+  if (selectedId && state.config.toilets.some(t => t.id === selectedId)) {
+    sel.value = selectedId;
+    onSelectStaffToilet();
+  }
+}
+
+function onSelectStaffToilet() {
+  const id = document.getElementById('staff-toilet-select').value;
+  const sec = document.getElementById('staff-form-section');
+  if (!id) { sec.classList.add('hidden'); return; }
+  const toilet = state.config.toilets.find(t => t.id === id);
+  if (!toilet) return;
+
+  sec.classList.remove('hidden');
+  document.getElementById('staff-toilet-title').textContent = `${toilet.id} ${toilet.name}`;
+  document.getElementById('staff-toilet-schedule').textContent = `巡檢時段：${toilet.schedule.join('、')}（前後15分內正常）`;
+
+  const evalRes = evaluateScanTime(toilet.schedule, new Date());
+  const badge = document.getElementById('staff-time-window-badge');
+  badge.textContent = evalRes.label;
+  badge.className = `mt-1.5 inline-block text-xs px-2.5 py-0.5 rounded-full font-semibold ${evalRes.badgeCls}`;
+
+  const list = document.getElementById('staff-checklist');
+  list.innerHTML = '';
+  (toilet.items || []).forEach((item, idx) => {
+    const div = document.createElement('div');
+    div.className = 'flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5';
+    div.innerHTML = `
+      <span class="text-sm font-medium text-slate-700">${item}</span>
+      <div class="flex gap-1.5">
+        <button type="button" data-idx="${idx}" data-val="ok" onclick="setCheckStatus(this)" class="chk-btn px-3 py-1 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-600">正常</button>
+        <button type="button" data-idx="${idx}" data-val="issue" onclick="setCheckStatus(this)" class="chk-btn px-3 py-1 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-600">異常</button>
+      </div>
+    `;
+    div.dataset.item = item;
+    div.dataset.status = '';
+    list.appendChild(div);
+  });
+}
+
+function setCheckStatus(btn) {
+  const row = btn.closest('[data-item]');
+  const val = btn.dataset.val;
+  row.dataset.status = val;
+  const btns = row.querySelectorAll('.chk-btn');
+  btns.forEach(b => b.className = 'chk-btn px-3 py-1 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-600');
+  if (val === 'ok') {
+    btn.className = 'chk-btn px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white border border-emerald-600';
+  } else {
+    btn.className = 'chk-btn px-3 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white border border-rose-600';
+  }
+}
+
+function markAllNormal() {
+  document.querySelectorAll('#staff-checklist [data-val="ok"]').forEach(btn => setCheckStatus(btn));
+}
+
+function toggleQrScanner() {
+  if (state.scanning) { stopScannerIfRunning(); return; }
+  const readerEl = document.getElementById('qr-reader');
+  readerEl.classList.remove('hidden');
+  document.getElementById('btn-toggle-scan').textContent = '⏹ 關閉相機';
+  state.qrScanner = new Html5Qrcode('qr-reader');
+  state.scanning = true;
+  state.qrScanner.start(
+    { facingMode: 'environment' },
+    { fps: 10, qrbox: { width: 220, height: 220 } },
+    (decodedText) => {
+      let tid = decodedText;
+      try {
+        const u = new URL(decodedText);
+        if (u.searchParams.get('toilet_id')) tid = u.searchParams.get('toilet_id');
+      } catch (e) {}
+      if (state.config.toilets.some(t => t.id === tid)) {
+        document.getElementById('staff-toilet-select').value = tid;
+        onSelectStaffToilet();
+        stopScannerIfRunning();
+      } else {
+        alert('掃描成功，但找不到對應公廁編號：' + tid);
+      }
+    },
+    () => {}
+  ).catch(() => {
+    alert('無法啟動相機，請確認網址為 HTTPS 並允許相機權限，或改用手動選擇公廁。');
+    stopScannerIfRunning();
+  });
+}
+
+function stopScannerIfRunning() {
+  if (state.qrScanner && state.scanning) {
+    state.qrScanner.stop().catch(() => {});
+  }
+  state.scanning = false;
+  document.getElementById('qr-reader').classList.add('hidden');
+  document.getElementById('btn-toggle-scan').textContent = '📷 開啟相機掃碼';
+}
+
+function handlePhotoUpload(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const maxW = 640;
+      const scale = Math.min(1, maxW / img.width);
+      canvas.width = img.width * scale;
+      canvas.height = img.height * scale;
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      state.currentPhoto = canvas.toDataURL('image/jpeg', 0.65);
+      const prev = document.getElementById('staff-photo-preview');
+      prev.src = state.currentPhoto;
+      prev.classList.remove('hidden');
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function getGPSLocation() {
+  const el = document.getElementById('staff-gps-text');
+  if (!navigator.geolocation) { el.textContent = '不支援定位'; return; }
+  el.textContent = '定位中...';
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      state.currentGPS = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+      el.textContent = state.currentGPS;
+    },
+    () => {
+      state.currentGPS = '未授權/模擬定位 (25.05000, 121.56000)';
+      el.textContent = state.currentGPS;
+    },
+    { timeout: 6000 }
+  );
+}
+
+async function submitInspection() {
+  const empId = localStorage.getItem('tc_my_emp_id');
+  const empName = localStorage.getItem('tc_my_emp_name');
+  if (!empId || !empName) { alert('請先輸入有效的員工編號！'); return; }
+
+  const toiletId = document.getElementById('staff-toilet-select').value;
+  const toilet = state.config.toilets.find(t => t.id === toiletId);
+  if (!toilet) { alert('請先選擇公廁點位！'); return; }
+
+  const rows = Array.from(document.querySelectorAll('#staff-checklist [data-item]'));
+  const items = [];
+  for (const r of rows) {
+    if (!r.dataset.status) { alert(`請完成檢查項目：「${r.dataset.item}」`); return; }
+    items.push({ name: r.dataset.item, status: r.dataset.status });
+  }
+
+  const now = new Date();
+  const evalRes = evaluateScanTime(toilet.schedule, now);
+
+  const log = {
+    id: 'LOG_' + Date.now(),
+    timestamp: now.toISOString(),
+    toiletId: toilet.id,
+    toiletName: toilet.name,
+    empId,
+    empName,
+    matchedSlot: evalRes.matchedSlot,
+    timeStatus: evalRes.timeStatus,
+    hasIssue: items.some(i => i.status === 'issue'),
+    items,
+    notes: document.getElementById('staff-notes').value.trim(),
+    gps: state.currentGPS,
+    photo: state.currentPhoto
+  };
+
+  await pushLogToCloud(log);
+  alert(`✅ 巡檢回傳成功！\n點位：${toilet.name}\n人員：${empName} (${empId})\n時效判定：${evalRes.label}`);
+  loadRememberedStaff();
+  document.getElementById('staff-notes').value = '';
+  state.currentPhoto = '';
+  document.getElementById('staff-photo-input').value = '';
+  document.getElementById('staff-photo-preview').classList.add('hidden');
+  onSelectStaffToilet();
+}
+
+// ===== 主管後台邏輯 =====
+function switchAdminTab(tab) {
+  ['overview', 'toilets', 'stafflist', 'qrcodes', 'logs', 'settings'].forEach(t => {
+    document.getElementById(`admin-tab-${t}`).classList.toggle('hidden', t !== tab);
+    const btn = document.getElementById(`tab-${t}`);
+    btn.className = t === tab ? 'px-3.5 py-3 whitespace-nowrap tab-active' : 'px-3.5 py-3 whitespace-nowrap text-slate-600';
+  });
+  refreshAllViews();
+}
+
+function getToiletStatus(toilet) {
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+
+  const slots = (toilet.schedule || ['08:00', '10:00', '14:00', '16:00']).map(s => {
+    const [h, m] = s.split(':').map(Number);
+    return { label: s, mins: h * 60 + m };
+  }).sort((a, b) => a.mins - b.mins);
+
+  const todayLogs = state.logs.filter(l => l.toiletId === toilet.id && l.timestamp.slice(0, 10) === todayStr);
+  const lastLog = todayLogs[0];
+
+  // 找出目前已進入「前15分鐘窗口」或已過時間的最新班次
+  let activeSlot = null;
+  for (const s of slots) {
+    if (nowMins >= s.mins - TIME_WINDOW_MINS) activeSlot = s;
+  }
+
+  // 若尚未到首班前15分鐘，但已有提前預刷紀錄
+  if (!activeSlot) {
+    const firstSlot = slots[0];
+    const earlyLog = todayLogs.find(l => l.matchedSlot === firstSlot.label);
+    if (earlyLog) {
+      return { code: 'done', label: `已完成 (${firstSlot.label} 提前預刷)`, lastLog };
+    }
+    return { code: 'pending', label: `待巡檢（首班 ${firstSlot.label}）`, lastLog };
+  }
+
+  // 檢查此班次是否已有紀錄（包含提前預刷、準時正常、超時補刷）
+  const slotLog = todayLogs.find(l => {
+    if (l.matchedSlot) return l.matchedSlot === activeSlot.label;
+    const d = new Date(l.timestamp);
+    return (d.getHours() * 60 + d.getMinutes()) >= activeSlot.mins - TIME_WINDOW_MINS;
+  });
+
+  if (slotLog) {
+    const tLabel = slotLog.timeStatus === 'early' ? '提前預刷' : slotLog.timeStatus === 'late' ? '超時補刷' : '準時正常';
+    return { code: 'done', label: `已完成 (${activeSlot.label} ${tLabel})`, lastLog };
+  }
+
+  if (nowMins > activeSlot.mins + TIME_WINDOW_MINS) {
+    return { code: 'overdue', label: `已逾期 (${activeSlot.label} 逾15分)`, lastLog };
+  }
+  return { code: 'pending', label: `待巡檢 (${activeSlot.label} 正常時段內)`, lastLog };
+}
+
+function renderOverview() {
+  let done = 0, pending = 0, overdue = 0;
+  const container = document.getElementById('overview-cards');
+  container.innerHTML = '';
+
+  state.config.toilets.forEach(t => {
+    const st = getToiletStatus(t);
+    if (st.code === 'done') done++;
+    else if (st.code === 'overdue') overdue++;
+    else pending++;
+
+    const badgeCls = st.code === 'done' ? 'bg-emerald-100 text-emerald-800'
+      : st.code === 'overdue' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800';
+
+    const lastText = st.lastLog
+      ? `最近巡檢：${new Date(st.lastLog.timestamp).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}（${st.lastLog.empName}｜${getTimeStatusMeta(st.lastLog.timeStatus).text}）`
+      : '今日尚無巡檢紀錄';
+
+    const card = document.createElement('div');
+    card.className = 'bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2';
+    card.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="text-xs font-bold text-blue-600">${t.id}</span>
+          <h4 class="font-bold text-slate-800">${t.name}</h4>
+        </div>
+        <span class="text-xs px-2.5 py-1 rounded-full font-semibold ${badgeCls}">${st.label}</span>
+      </div>
+      <p class="text-xs text-slate-500">排程：${t.schedule.join('、')}（前後15分正常）</p>
+      <p class="text-xs text-slate-600">${lastText}</p>
+    `;
+    container.appendChild(card);
+  });
+
+  document.getElementById('stat-done').textContent = done;
+  document.getElementById('stat-pending').textContent = pending;
+  document.getElementById('stat-overdue').textContent = overdue;
+}
+
+function renderToiletsAdmin() {
+  const mList = document.getElementById('master-items-list');
+  mList.innerHTML = '';
+  state.config.masterItems.forEach((item, idx) => {
+    const tag = document.createElement('span');
+    tag.className = 'inline-flex items-center gap-1.5 bg-slate-100 text-slate-700 text-xs px-3 py-1.5 rounded-full';
+    tag.innerHTML = `${item} <button onclick="deleteMasterItem(${idx})" class="text-rose-500 font-bold hover:text-rose-700">×</button>`;
+    mList.appendChild(tag);
+  });
+
+  const chkBox = document.getElementById('toilet-items-checkboxes');
+  const checkedNow = Array.from(chkBox.querySelectorAll('input:checked')).map(i => i.value);
+  chkBox.innerHTML = '';
+  state.config.masterItems.forEach(item => {
+    const lbl = document.createElement('label');
+    lbl.className = 'flex items-center gap-2 text-xs bg-slate-50 px-2.5 py-2 rounded-lg border border-slate-200 cursor-pointer';
+    lbl.innerHTML = `<input type="checkbox" value="${item}" ${checkedNow.includes(item) ? 'checked' : ''} class="rounded text-blue-600" /> <span>${item}</span>`;
+    chkBox.appendChild(lbl);
+  });
+
+  const list = document.getElementById('toilets-admin-list');
+  list.innerHTML = '';
+  state.config.toilets.forEach(t => {
+    const div = document.createElement('div');
+    div.className = 'bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+    div.innerHTML = `
+      <div>
+        <div class="font-bold text-slate-800 text-sm">${t.id} - ${t.name}</div>
+        <div class="text-xs text-slate-500 mt-0.5">排程：${t.schedule.join('、')}</div>
+        <div class="text-xs text-slate-600 mt-1">檢查項目：${(t.items || []).join('、')}</div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="editToilet('${t.id}')" class="text-xs bg-blue-50 text-blue-700 px-3 py-1.5 rounded-lg font-medium">編輯</button>
+        <button onclick="deleteToilet('${t.id}')" class="text-xs bg-rose-50 text-rose-700 px-3 py-1.5 rounded-lg font-medium">刪除</button>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+}
+
+function addMasterItem() {
+  const input = document.getElementById('new-item-name');
+  const val = input.value.trim();
+  if (!val) return;
+  if (!state.config.masterItems.includes(val)) {
+    state.config.masterItems.push(val);
+    pushConfigToCloud();
+    renderToiletsAdmin();
+  }
+  input.value = '';
+}
+
+function deleteMasterItem(idx) {
+  state.config.masterItems.splice(idx, 1);
+  pushConfigToCloud();
+  renderToiletsAdmin();
+}
+
+function editToilet(id) {
+  const t = state.config.toilets.find(x => x.id === id);
+  if (!t) return;
+  document.getElementById('toilet-form-title').textContent = `✏️ 編輯公廁點位 (${t.id})`;
+  document.getElementById('edit-toilet-id').value = t.id;
+  document.getElementById('toilet-id-input').value = t.id;
+  document.getElementById('toilet-name-input').value = t.name;
+  document.getElementById('toilet-schedule-input').value = t.schedule.join(',');
+  document.querySelectorAll('#toilet-items-checkboxes input').forEach(inp => {
+    inp.checked = (t.items || []).includes(inp.value);
+  });
+}
+
+function resetToiletForm() {
+  document.getElementById('toilet-form-title').textContent = '➕ 新增公廁點位';
+  document.getElementById('edit-toilet-id').value = '';
+  document.getElementById('toilet-id-input').value = '';
+  document.getElementById('toilet-name-input').value = '';
+  document.getElementById('toilet-schedule-input').value = '08:00,10:00,14:00,16:00';
+  document.querySelectorAll('#toilet-items-checkboxes input').forEach(inp => inp.checked = false);
+}
+
+function saveToilet() {
+  const editId = document.getElementById('edit-toilet-id').value;
+  const id = document.getElementById('toilet-id-input').value.trim().toUpperCase();
+  const name = document.getElementById('toilet-name-input').value.trim();
+  const schedule = document.getElementById('toilet-schedule-input').value.split(',').map(s => s.trim()).filter(Boolean);
+  const items = Array.from(document.querySelectorAll('#toilet-items-checkboxes input:checked')).map(i => i.value);
+
+  if (!id || !name) { alert('請填寫點位編號與名稱'); return; }
+  if (items.length === 0) { alert('請至少勾選一項巡檢內容'); return; }
+
+  if (editId) {
+    const idx = state.config.toilets.findIndex(t => t.id === editId);
+    if (idx >= 0) state.config.toilets[idx] = { id, name, schedule, items };
+  } else {
+    if (state.config.toilets.some(t => t.id === id)) { alert('編號已存在'); return; }
+    state.config.toilets.push({ id, name, schedule, items });
+  }
+  pushConfigToCloud();
+  resetToiletForm();
+  renderToiletsAdmin();
+}
+
+function deleteToilet(id) {
+  if (!confirm(`確定要刪除公廁 ${id}？`)) return;
+  state.config.toilets = state.config.toilets.filter(t => t.id !== id);
+  pushConfigToCloud();
+  renderToiletsAdmin();
+}
+
+function renderStaffAdmin() {
+  const list = document.getElementById('staff-admin-list');
+  list.innerHTML = '';
+  state.config.staff.forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between px-4 py-3 text-sm';
+    row.innerHTML = `
+      <div><span class="font-bold text-blue-600 mr-2">${s.id}</span><span class="font-medium text-slate-800">${s.name}</span></div>
+      <button onclick="deleteStaffMember('${s.id}')" class="text-xs text-rose-600 hover:underline">移除</button>
+    `;
+    list.appendChild(row);
+  });
+}
+
+function addStaffMember() {
+  const id = document.getElementById('new-staff-id').value.trim().toUpperCase();
+  const name = document.getElementById('new-staff-name').value.trim();
+  if (!id || !name) return;
+  if (state.config.staff.some(s => s.id === id)) { alert('員工編號已存在'); return; }
+  state.config.staff.push({ id, name });
+  pushConfigToCloud();
+  document.getElementById('new-staff-id').value = '';
+  document.getElementById('new-staff-name').value = '';
+  renderStaffAdmin();
+}
+
+function deleteStaffMember(id) {
+  state.config.staff = state.config.staff.filter(s => s.id !== id);
+  pushConfigToCloud();
+  renderStaffAdmin();
+}
+
+function getBaseUrl() {
+  return window.location.origin + window.location.pathname;
+}
+
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbzsJCJRFEM4BcY61HcE8d0N3qr8swFvNmyfc7bkXAvhsTn96V3_7MjiQsKGfLIe7PYE/exec';
+
+function buildStaffUrl(toiletId) {
+  let url = `${getBaseUrl()}?mode=staff`;
+  if (toiletId) url += `&toilet_id=${encodeURIComponent(toiletId)}`;
+  if (state.apiUrl && state.apiUrl !== DEFAULT_API_URL) url += `&api=${encodeURIComponent(state.apiUrl)}`;
+  return url;
+}
+
+function renderQRCards() {
+  const staffUrl = buildStaffUrl(null);
+  document.getElementById('staff-url-display').textContent = staffUrl;
+
+  const grid = document.getElementById('qr-cards-grid');
+  grid.innerHTML = '';
+  state.config.toilets.forEach(t => {
+    const url = buildStaffUrl(t.id);
+    const card = document.createElement('div');
+    card.className = 'bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col items-center text-center space-y-2';
+    card.innerHTML = `
+      <div class="text-xs font-bold text-blue-600">${t.id}</div>
+      <div class="font-bold text-slate-800">${t.name}</div>
+      <div id="qr-box-${t.id}" class="p-2 bg-white border border-slate-100 rounded-xl"></div>
+      <div class="text-xs text-slate-500">巡檢時段：${t.schedule.join('、')}</div>
+      <button onclick="printQRCard('${t.id}')" class="w-full bg-slate-800 hover:bg-slate-900 text-white py-2 rounded-xl text-xs font-semibold">🖨️ 列印此 QR Code 巡檢卡</button>
+    `;
+    grid.appendChild(card);
+    try { new QRCode(document.getElementById(`qr-box-${t.id}`), { text: url, width: 150, height: 150, correctLevel: QRCode.CorrectLevel.L }); } catch (e) { console.error('QR error:', e); }
+  });
+}
+
+function copyStaffUrl() {
+  navigator.clipboard.writeText(buildStaffUrl(null)).then(() => alert('已複製現場人員版獨立網址！'));
+}
+
+function printQRCard(toiletId) {
+  const t = state.config.toilets.find(x => x.id === toiletId);
+  if (!t) return;
+  const area = document.getElementById('print-area');
+  area.classList.remove('hidden');
+  area.innerHTML = `
+    <div style="border: 3px solid #1e40af; border-radius: 16px; padding: 32px; max-width: 420px; margin: 0 auto; text-align: center; font-family: sans-serif;">
+      <div style="font-size: 14px; color: #1d4ed8; font-weight: bold;">公廁定時巡檢專屬 QR Code</div>
+      <h1 style="font-size: 28px; margin: 8px 0; color: #0f172a;">${t.name}</h1>
+      <div style="font-size: 14px; color: #475569; margin-bottom: 16px;">點位編號：${t.id}</div>
+      <div id="print-qr-target" style="display: inline-block; padding: 12px; border: 1px solid #cbd5e1; border-radius: 12px;"></div>
+      <div style="margin-top: 16px; font-size: 14px; color: #334155;"><strong>應巡檢時段：</strong>${t.schedule.join('、')}</div>
+      <div style="margin-top: 6px; font-size: 12px; color: #64748b;">時間點前後 15 分鐘內為正常巡檢範圍</div>
+      <div style="margin-top: 6px; font-size: 12px; color: #64748b;">請使用手機相機或 LINE 掃描此 QR Code 回傳巡檢紀錄</div>
+    </div>
+  `;
+  try { new QRCode(document.getElementById('print-qr-target'), { text: buildStaffUrl(t.id), width: 220, height: 220, correctLevel: QRCode.CorrectLevel.L }); } catch (e) { console.error('Print QR error:', e); }
+  setTimeout(() => { window.print(); area.classList.add('hidden'); }, 300);
+}
+
+function renderLogs() {
+  const sel = document.getElementById('filter-log-toilet');
+  const curVal = sel.value;
+  sel.innerHTML = '<option value="">全部公廁</option>';
+  state.config.toilets.forEach(t => {
+    const opt = document.createElement('option');
+    opt.value = t.id;
+    opt.textContent = `${t.id} - ${t.name}`;
+    sel.appendChild(opt);
+  });
+  sel.value = curVal;
+
+  const statusFilter = document.getElementById('filter-log-status').value;
+  const timeFilter = document.getElementById('filter-log-time').value;
+  const filtered = state.logs.filter(l => {
+    if (curVal && l.toiletId !== curVal) return false;
+    if (statusFilter === 'normal' && l.hasIssue) return false;
+    if (statusFilter === 'issue' && !l.hasIssue) return false;
+    if (timeFilter && (l.timeStatus || 'ontime') !== timeFilter) return false;
+    return true;
+  });
+
+  const list = document.getElementById('logs-list');
+  list.innerHTML = filtered.length ? '' : '<div class="text-center text-sm text-slate-400 py-8">尚無符合條件的巡檢紀錄</div>';
+
+  filtered.forEach(l => {
+    const issues = (l.items || []).filter(i => i.status === 'issue').map(i => i.name);
+    const tm = getTimeStatusMeta(l.timeStatus);
+    const div = document.createElement('div');
+    div.className = 'bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2';
+    div.innerHTML = `
+      <div class="flex items-center justify-between flex-wrap gap-1">
+        <div class="font-bold text-sm text-slate-800">${l.toiletId} ${l.toiletName}</div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${tm.cls}">${tm.text}${l.matchedSlot ? ' (' + l.matchedSlot + ')' : ''}</span>
+          <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${l.hasIssue ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
+            ${l.hasIssue ? '⚠️ 有異常' : '✓ 檢查正常'}
+          </span>
+        </div>
+      </div>
+      <div class="text-xs text-slate-500">
+        時間：${new Date(l.timestamp).toLocaleString('zh-TW')} ｜ 人員：${l.empName} (${l.empId})
+      </div>
+      ${issues.length ? `<div class="text-xs text-rose-600 font-medium">異常項目：${issues.join('、')}</div>` : ''}
+      ${l.notes ? `<div class="text-xs text-slate-600">備註：${l.notes}</div>` : ''}
+      ${l.gps ? `<div class="text-xs text-slate-400">GPS：${l.gps}</div>` : ''}
+      ${l.photo ? `<img src="${l.photo}" onclick="showPhotoModal(this.src)" class="w-24 h-24 object-cover rounded-lg border border-slate-200 cursor-pointer" />` : ''}
+    `;
+    list.appendChild(div);
+  });
+}
+
+function showPhotoModal(src) {
+  document.getElementById('photo-modal-img').src = src;
+  document.getElementById('photo-modal').classList.remove('hidden');
+}
+
+function exportCSV() {
+  const headers = ['紀錄時間', '公廁編號', '公廁名稱', '員工編號', '巡檢人員', '對應班次', '刷卡時效判定', '檢查結果', '異常項目', '備註', 'GPS座標'];
+  const rows = state.logs.map(l => {
+    const issues = (l.items || []).filter(i => i.status === 'issue').map(i => i.name).join('、');
+    const timeText = l.timeStatus === 'early' ? '提前預刷' : l.timeStatus === 'late' ? '超時補刷' : '準時正常';
+    return [
+      new Date(l.timestamp).toLocaleString('zh-TW'),
+      l.toiletId, l.toiletName, l.empId, l.empName,
+      l.matchedSlot || '', timeText,
+      l.hasIssue ? '異常' : '正常', issues, l.notes || '', l.gps || ''
+    ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
+  });
+  const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `公廁巡檢紀錄_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+}
+
+function updateAdminPassword() {
+  const pwd = document.getElementById('setting-new-pwd').value.trim();
+  if (!pwd) return;
+  state.config.adminPassword = pwd;
+  pushConfigToCloud();
+  document.getElementById('setting-new-pwd').value = '';
+  alert('主管密碼已更新！');
+}
+
+function saveApiUrl() {
+  state.apiUrl = document.getElementById('setting-api-url').value.trim();
+  saveLocal();
+  document.getElementById('cloud-badge').classList.toggle('hidden', !state.apiUrl);
+  if (state.apiUrl) {
+    pushConfigToCloud();
+    syncFromCloud(true);
+  } else {
+    alert('已清除雲端網址，切換為本機測試模式。');
+  }
+}
+
+function copyGasCode() {
+  navigator.clipboard.writeText(GAS_CODE).then(() => alert('已複製 Code.gs 程式碼！'));
+}
+
+window.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
