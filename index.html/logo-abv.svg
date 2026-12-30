@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="200" viewBox="0 0 220 200" role="img" aria-label="abv">
+  <ellipse cx="110" cy="100" rx="106" ry="84" fill="#0a2e4e" transform="rotate(-17 110 100)"/>
+  <text x="111" y="104" text-anchor="middle" dominant-baseline="central"
+        font-family="'Segoe UI','Arial Rounded MT Bold',Arial,sans-serif"
+        font-weight="800" font-size="98" letter-spacing="-5" fill="#ffffff">abv</text>
+</svg>

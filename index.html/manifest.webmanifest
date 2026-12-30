@@ -1,0 +1,15 @@
+{
+  "name": "安橋公廁 QR Code 巡檢系統",
+  "short_name": "公廁巡檢",
+  "lang": "zh-Hant",
+  "start_url": "./?mode=staff",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#06182B",
+  "theme_color": "#06182B",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
